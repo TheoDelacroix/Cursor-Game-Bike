@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>High Runner — MVP</title>
+  <style>
+    :root{--bg:#111;--lane:#1a1a1a;--neon:#39FF88;--vio:#7A3CFF;--orange:#FF8A3D;--cream:#F4E8D0}
+    body{margin:0;font-family:system-ui,Arial;background:linear-gradient(#0b1320,#111);color:#fff;display:flex;flex-direction:column;align-items:center}
+    h1{margin:16px 0 8px;color:var(--neon)}
+    #ui{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin-bottom:8px}
+    .pill{background:#1d1d1d;border:1px solid #333;padding:8px 12px;border-radius:999px}
+    #game{width:min(420px,95vw);height:700px;background:#0f0f0f;border:2px solid #333;position:relative;overflow:hidden;border-radius:16px}
+    .lane{position:absolute;top:0;bottom:0;width:33.333%;border-left:1px dashed #222;border-right:1px dashed #222}
+    .player{position:absolute;width:52px;height:52px;bottom:72px;border-radius:12px;background:linear-gradient(135deg,var(--neon),var(--vio));transition:left .08s, bottom .12s;display:grid;place-items:center;font-weight:700}
+    .obs,.leaf,.power{position:absolute;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;font-size:22px}
+    .obs{background:#ff4d4d}
+    .leaf{background:#2e7d32}
+    .power{background:#1e88e5}
+    #overlay{position:absolute;inset:0;background:rgba(0,0,0,.75);display:grid;place-items:center;text-align:center;padding:20px}
+    button{background:var(--orange);color:#111;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer}
+    .controls{font-size:14px;opacity:.9;margin:10px}
+  </style>
+</head>
+<body>
+  <h1>High Runner — Neon Street (MVP)</h1>
+  <div id="ui">
+    <div class="pill">Score: <b id="score">0</b></div>
+    <div class="pill">Distance: <b id="distance">0</b>m</div>
+    <div class="pill">Leaves: <b id="leaves">0</b></div>
+    <div class="pill">Combo: <b id="combo">x1</b></div>
+    <div class="pill">Vitesse: <b id="speed">1.0</b>x</div>
+  </div>
+  <div id="game"></div>
+  <div class="controls">Contrôles: ⬅️➡️ déplacer • ⬆️ sauter • ⬇️ slide • Espace démarrer/rejouer</div>
+
+  <script>
+    const game = document.getElementById('game');
+    const W = () => game.clientWidth, H = () => game.clientHeight;
+    const laneX = i => i * (W()/3) + (W()/6) - 26;
+    const ui = id => document.getElementById(id);
+
+    let state;
+    function reset(){
+      game.innerHTML='';
+      for(let i=1;i<=2;i++){const d=document.createElement('div');d.className='lane';d.style.left=`${(i*33.333)-33.333}%`;game.appendChild(d)}
+      state={running:false,ended:false,score:0,distance:0,leaves:0,combo:1,comboStreak:0,speed:5,tick:0,spawnT:0,entities:[],playerLane:1,jumpT:0,slideT:0,magnetT:0};
+      const p=document.createElement('div');p.className='player';p.textContent='K';game.appendChild(p);state.playerEl=p;renderPlayer();
+      showOverlay('High Runner','Évite les obstacles, collecte les Leaves.<br/>Espace pour commencer');
+      updateUI();
+    }
+
+    function renderPlayer(){
+      const p=state.playerEl; p.style.left = laneX(state.playerLane)+'px';
+      let bottom=72; if(state.jumpT>0) bottom=72+Math.sin((1-state.jumpT/26)*Math.PI)*120;
+      p.style.bottom=bottom+'px'; p.style.height=state.slideT>0?'34px':'52px';
+    }
+
+    function showOverlay(title,msg){
+      const o=document.createElement('div');o.id='overlay';o.innerHTML=`<div><h2>${title}</h2><p>${msg}</p><button onclick="start()">Jouer</button></div>`;game.appendChild(o);
+    }
+
+    function updateUI(){ui('score').textContent=Math.floor(state.score);ui('distance').textContent=Math.floor(state.distance);ui('leaves').textContent=state.leaves;ui('combo').textContent='x'+state.combo;ui('speed').textContent=(state.speed/5).toFixed(1)}
+
+    function spawn(){
+      const r=Math.random();
+      let type='obs'; if(r<0.2) type='leaf'; else if(r<0.25) type='power';
+      const lane=Math.floor(Math.random()*3);
+      const el=document.createElement('div');el.className=type;el.textContent=type==='obs'?'⛔':type==='leaf'?'🍃':'🧲';
+      game.appendChild(el);
+      state.entities.push({type,lane,y:-50,el});
+    }
+
+    function start(){
+      const ov=document.getElementById('overlay');if(ov)ov.remove();
+      if(state.ended) reset();
+      state.running=true; loop();
+    }
+
+    function end(){
+      state.running=false; state.ended=true;
+      showOverlay('Run terminée',`Score: <b>${Math.floor(state.score)}</b><br/>Distance: <b>${Math.floor(state.distance)}m</b><br/>Leaves: <b>${state.leaves}</b><br/>Espace pour rejouer`);
+    }
+
+    function loop(){
+      if(!state.running) return;
+      state.tick++; state.distance += state.speed*0.2; state.score += state.speed*state.combo*0.5;
+      state.spawnT--; if(state.spawnT<=0){spawn(); state.spawnT = Math.max(16,46-state.speed*4)}
+      if(state.tick%180===0) state.speed=Math.min(15,state.speed+0.5);
+      if(state.jumpT>0) state.jumpT--; if(state.slideT>0) state.slideT--; if(state.magnetT>0) state.magnetT--;
+
+      for(let i=state.entities.length-1;i>=0;i--){
+        const e=state.entities[i]; e.y += state.speed + (e.type==='power'?1:0);
+        e.el.style.top=e.y+'px'; e.el.style.left=laneX(e.lane)+4+'px';
+        const nearPlayer = e.y>H()-150 && e.y<H()-40 && e.lane===state.playerLane;
+        if(e.type==='leaf' && (nearPlayer || (state.magnetT>0 && Math.abs(e.lane-state.playerLane)<=1 && e.y>H()-260))){
+          state.leaves++; state.score+=25; state.comboStreak++; if(state.comboStreak%6===0) state.combo=Math.min(10,state.combo+1); remove(i); continue;
+        }
+        if(e.type==='power' && nearPlayer){ state.magnetT=360; state.score+=100; remove(i); continue; }
+        if(e.type==='obs' && nearPlayer){
+          const jumping = state.jumpT>4; const sliding = state.slideT>4;
+          if(!jumping && !sliding){ end(); return; }
+          state.score+=40; state.comboStreak++; if(state.comboStreak%6===0) state.combo=Math.min(10,state.combo+1); remove(i); continue;
+        }
+        if(e.y>H()+60){ if(e.type==='obs'){state.combo=1;state.comboStreak=0;} remove(i); }
+      }
+      renderPlayer(); updateUI();
+      requestAnimationFrame(loop);
+    }
+
+    function remove(i){const e=state.entities[i];e.el.remove();state.entities.splice(i,1)}
+
+    window.addEventListener('keydown',(ev)=>{
+      if(ev.code==='Space'){if(!state.running)start();return}
+      if(!state.running)return;
+      if(ev.code==='ArrowLeft') state.playerLane=Math.max(0,state.playerLane-1);
+      if(ev.code==='ArrowRight') state.playerLane=Math.min(2,state.playerLane+1);
+      if(ev.code==='ArrowUp' && state.jumpT<=0) state.jumpT=26;
+      if(ev.code==='ArrowDown' && state.slideT<=0) state.slideT=22;
+    });
+
+    reset();
+  </script>
+</body>
+</html>
